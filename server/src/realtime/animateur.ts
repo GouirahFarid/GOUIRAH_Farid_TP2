@@ -33,5 +33,19 @@ export function registerAnimateur(animateur: AnimateurNs, store: Store, hub: Hub
       hub.pollClosed(closed.poll);
       ack(closed);
     });
+
+    socket.on("private:send", (payload, ack) => {
+      if (typeof ack !== "function") return;
+      const text = typeof payload?.text === "string" ? payload.text.trim() : "";
+      if (!text) return ack({ ok: false, error: "Message vide" });
+
+      const pseudo = payload?.pseudo;
+      const present = store.members(payload?.room).includes(pseudo);
+      const socketId = present ? store.socketIdOf(pseudo) : null;
+      if (!socketId) return ack({ ok: false, error: "Participant absent de cette salle" });
+
+      hub.sendPrivate(socketId, text);
+      ack({ ok: true });
+    });
   });
 }

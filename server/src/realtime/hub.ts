@@ -29,6 +29,7 @@ export type Hub = {
   pollOpened(poll: Poll, endsAt: number | null): void;
   pushResults(poll: Poll): void;
   pollClosed(poll: Poll): void;
+  sendPrivate(socketId: string, text: string): void;
 };
 
 export function createHub(io: ParticipantServer, animateur: AnimateurNs, store: Store): Hub {
@@ -64,5 +65,8 @@ export function createHub(io: ParticipantServer, animateur: AnimateurNs, store: 
       pushOverview();
     },
     pollClosed,
+    sendPrivate(socketId, text) {
+      io.to(socketId).emit("private:message", { text, at: Date.now() });
+    },
   };
 }

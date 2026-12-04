@@ -15,7 +15,7 @@ export function createApp(options: AppOptions): { httpServer: HttpServer; io: Pa
   });
 
   const httpServer = createServer(app);
-  const io: ParticipantServer = new Server(httpServer);
+  const io: ParticipantServer = new Server(httpServer, { transports: ["websocket"] });
   const animateur = io.of("/animateur") as unknown as AnimateurNs;
   const store = new Store();
   const hub = createHub(io, animateur, store);

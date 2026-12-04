@@ -13,6 +13,11 @@ const socket = shallowRef<AnimateurSocket | null>(null);
 const rooms = ref<RoomOverview[]>([]);
 
 function login() {
+  const previous = socket.value;
+  if (previous) {
+    previous.off();
+    previous.disconnect();
+  }
   error.value = null;
   connecting.value = true;
   const next = animateurSocket(tokenInput.value);

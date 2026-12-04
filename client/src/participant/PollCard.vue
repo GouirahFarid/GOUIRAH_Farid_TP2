@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import ResultsBars from "../shared/ResultsBars.vue";
 import type { PollState } from "../shared/types";
 import { formatSeconds, useCountdown } from "../shared/useCountdown";
 
-const props = defineProps<{ state: PollState; feedback: { ok: boolean; text: string } | null }>();
+const props = defineProps<{ state: PollState; feedback: { ok: boolean; text: string } | null; pending: boolean }>();
 const emit = defineEmits<{ vote: [choice: string] }>();
 
 const remaining = useCountdown(() => (props.state.poll.open ? props.state.endsAt : null));
+const locked = computed(() => props.pending || props.state.myVote !== null);
 </script>
 
 <template>
@@ -33,11 +35,14 @@ const remaining = useCountdown(() => (props.state.poll.open ? props.state.endsAt
         v-for="choice in state.poll.choices"
         :key="choice"
         type="button"
-        class="rounded-xl border-2 px-4 py-3 text-left font-medium transition"
+        :disabled="locked"
+        class="rounded-xl border-2 px-4 py-3 text-left font-medium transition disabled:cursor-not-allowed"
         :class="
           choice === state.myVote
             ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-            : 'border-slate-200 hover:border-indigo-400 hover:bg-indigo-50'
+            : locked
+              ? 'border-slate-200 text-slate-400'
+              : 'border-slate-200 hover:border-indigo-400 hover:bg-indigo-50'
         "
         @click="emit('vote', choice)"
       >

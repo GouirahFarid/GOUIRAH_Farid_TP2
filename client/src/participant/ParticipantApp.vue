@@ -20,6 +20,17 @@ const roomError = ref<string | null>(null);
 const membersByRoom = ref<Record<string, string[]>>({});
 const pollState = ref<PollState | null>(null);
 const voteFeedback = ref<{ ok: boolean; text: string } | null>(null);
+const votePending = ref(false);
+const privateMessages = ref<{ id: number; text: string; at: number }[]>([]);
+let nextMessageId = 0;
+
+function dismissMessage(id: number) {
+  privateMessages.value = privateMessages.value.filter((message) => message.id !== id);
+}
+
+function formatTime(at: number): string {
+  return new Date(at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+}
 
 const members = computed(() => (currentRoom.value ? (membersByRoom.value[currentRoom.value] ?? []) : []));
 
@@ -33,6 +44,11 @@ function resetSession() {
 }
 
 function login() {
+  const previous = socket.value;
+  if (previous) {
+    previous.off();
+    previous.disconnect();
+  }
   loginError.value = null;
   connecting.value = true;
   const next = participantSocket(pseudoInput.value, sessionId);
@@ -77,6 +93,9 @@ function login() {
     const myVote = pollState.value?.poll.id === poll.id ? pollState.value.myVote : null;
     pollState.value = { poll, results, myVote, endsAt: null };
   });
+  next.on("private:message", ({ text, at }) => {
+    privateMessages.value = [...privateMessages.value, { id: nextMessageId++, text, at }];
+  });
 
   socket.value = next;
   next.connect();
@@ -85,8 +104,10 @@ function login() {
 function vote(choice: string) {
   const current = socket.value;
   const state = pollState.value;
-  if (!current || !state) return;
+  if (!current || !state || votePending.value) return;
+  votePending.value = true;
   current.emit("vote", { pollId: state.poll.id, choice }, (res) => {
+    votePending.value = false;
     if (!res.ok) {
       voteFeedback.value = { ok: false, text: `Vote refusé : ${res.error}` };
       return;
@@ -124,6 +145,30 @@ onBeforeUnmount(() => socket.value?.disconnect());
         {{ connected ? "Connecté" : "Reconnexion…" }}
       </span>
     </header>
+
+    <ul v-if="privateMessages.length" class="flex flex-col gap-2">
+      <li
+        v-for="message in privateMessages"
+        :key="message.id"
+        role="status"
+        class="flex items-start justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-sm"
+      >
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wide text-amber-700">
+            Message privé de l'animateur · {{ formatTime(message.at) }}
+          </p>
+          <p>{{ message.text }}</p>
+        </div>
+        <button
+          type="button"
+          aria-label="Fermer le message"
+          class="text-amber-700 hover:text-amber-900"
+          @click="dismissMessage(message.id)"
+        >
+          ✕
+        </button>
+      </li>
+    </ul>
 
     <form v-if="!pseudo" class="flex flex-col gap-3 rounded-2xl bg-white p-5 shadow-sm" @submit.prevent="login">
       <label class="text-sm font-medium" for="pseudo">Votre pseudo</label>
@@ -171,7 +216,7 @@ onBeforeUnmount(() => socket.value?.disconnect());
         <p v-if="roomError" role="alert" class="mt-2 text-sm text-red-700">{{ roomError }}</p>
       </section>
 
-      <PollCard v-if="currentRoom && pollState" :state="pollState" :feedback="voteFeedback" @vote="vote" />
+      <PollCard v-if="currentRoom && pollState" :state="pollState" :feedback="voteFeedback" :pending="votePending" @vote="vote" />
       <p
         v-else-if="currentRoom"
         class="rounded-2xl border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500"
