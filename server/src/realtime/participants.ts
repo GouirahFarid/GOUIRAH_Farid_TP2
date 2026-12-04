@@ -1,0 +1,46 @@
+import { ROOMS, type Store } from "../store";
+import type { Hub, ParticipantServer } from "./hub";
+
+type ParticipantAuth = { pseudo?: unknown; sessionId?: unknown };
+
+export function registerParticipants(io: ParticipantServer, store: Store, hub: Hub): void {
+  io.use((socket, next) => {
+    const { pseudo, sessionId } = socket.handshake.auth as ParticipantAuth;
+    const check = store.checkPseudo(pseudo, sessionId);
+    if (!check.ok) return next(new Error(check.error));
+
+    const session = typeof sessionId === "string" ? sessionId : "";
+    store.connect(check.pseudo, session, socket.id);
+    socket.data = { pseudo: check.pseudo, sessionId: session, staleSocketId: check.staleSocketId };
+    next();
+  });
+
+  io.on("connection", (socket) => {
+    const { pseudo, staleSocketId } = socket.data;
+    if (staleSocketId) io.sockets.sockets.get(staleSocketId)?.disconnect(true);
+
+    socket.emit("session", { pseudo, rooms: [...ROOMS], room: null });
+    hub.pushOverview();
+
+    socket.on("room:join", (room, ack) => {
+      if (typeof ack !== "function") return;
+      const joined = store.join(pseudo, room);
+      if (!joined.ok) return ack(joined);
+
+      if (joined.previous && joined.previous !== room) {
+        socket.leave(joined.previous);
+        hub.pushMembers(joined.previous);
+      }
+      socket.join(room);
+      hub.pushMembers(room);
+      hub.pushOverview();
+      ack({ ok: true, room });
+    });
+
+    socket.on("disconnect", () => {
+      const participant = store.disconnect(socket.id);
+      if (participant?.room) hub.pushMembers(participant.room);
+      hub.pushOverview();
+    });
+  });
+}

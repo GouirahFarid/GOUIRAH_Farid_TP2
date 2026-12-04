@@ -20,11 +20,18 @@ export async function startServer(animateurToken = "secret"): Promise<TestServer
   };
 }
 
-function connectTo(url: string, auth: Record<string, unknown>, reconnection: boolean): Promise<Socket> {
+export type SessionData = { pseudo: string; rooms: string[]; room: string | null };
+
+function connectTo<T>(
+  url: string,
+  auth: Record<string, unknown>,
+  reconnection: boolean,
+  firstEvent: string,
+): Promise<{ socket: Socket; first: T }> {
   const socket = io(url, { auth, transports: ["websocket"], forceNew: true, reconnection });
   openClients.push(socket);
   return new Promise((resolve, reject) => {
-    socket.once("connect", () => resolve(socket));
+    socket.once(firstEvent, (first: T) => resolve({ socket, first }));
     socket.once("connect_error", (err: Error) => {
       socket.disconnect();
       reject(new Error(err.message));
@@ -32,17 +39,67 @@ function connectTo(url: string, auth: Record<string, unknown>, reconnection: boo
   });
 }
 
-export function connectParticipant(
+export async function openSession(
+  url: string,
+  pseudo: string | undefined,
+  sessionId = `sess-${pseudo}`,
+  opts: { reconnection?: boolean } = {},
+): Promise<{ socket: Socket; session: SessionData }> {
+  const { socket, first } = await connectTo<SessionData>(
+    url,
+    { pseudo, sessionId },
+    opts.reconnection ?? false,
+    "session",
+  );
+  return { socket, session: first };
+}
+
+export async function connectParticipant(
   url: string,
   pseudo: string | undefined,
   sessionId = `sess-${pseudo}`,
   opts: { reconnection?: boolean } = {},
 ): Promise<Socket> {
-  return connectTo(url, { pseudo, sessionId }, opts.reconnection ?? false);
+  return (await openSession(url, pseudo, sessionId, opts)).socket;
 }
 
-export function connectAnimateur(url: string, token: string): Promise<Socket> {
-  return connectTo(`${url}/animateur`, { token }, false);
+export type OverviewRow = {
+  room: string;
+  members: string[];
+  votedCount: number;
+  poll: { id: number; open: boolean } | null;
+  results: Record<string, number>;
+  endsAt: number | null;
+};
+
+export async function openAnimateur(url: string, token: string): Promise<{ socket: Socket; overview: OverviewRow[] }> {
+  const { socket, first } = await connectTo<OverviewRow[]>(`${url}/animateur`, { token }, false, "overview");
+  return { socket, overview: first };
+}
+
+export async function connectAnimateur(url: string, token: string): Promise<Socket> {
+  return (await openAnimateur(url, token)).socket;
+}
+
+export function waitForEvent<T>(
+  socket: Socket,
+  event: string,
+  predicate: (data: T) => boolean,
+  ms = 1000,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const listener = (data: T) => {
+      if (!predicate(data)) return;
+      clearTimeout(timer);
+      socket.off(event, listener);
+      resolve(data);
+    };
+    const timer = setTimeout(() => {
+      socket.off(event, listener);
+      reject(new Error(`no matching "${event}" within ${ms}ms`));
+    }, ms);
+    socket.on(event, listener);
+  });
 }
 
 export function nextEvent<T>(socket: Socket, event: string, ms = 1000): Promise<T> {
