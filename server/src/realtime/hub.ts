@@ -36,22 +36,33 @@ export function createHub(io: ParticipantServer, animateur: AnimateurNs, store: 
     animateur.emit("overview", store.overview());
   }
 
+  function pollClosed(poll: Poll) {
+    io.to(poll.room).emit("poll:closed", { poll, results: store.results(poll.id) });
+    pushOverview();
+  }
+
+  function scheduleClose(poll: Poll, endsAt: number) {
+    const timer = setTimeout(() => {
+      const closed = store.closePollById(poll.id);
+      if (closed.ok) pollClosed(closed.poll);
+    }, Math.max(0, endsAt - Date.now()));
+    timer.unref();
+  }
+
   return {
     pushMembers(room) {
       io.to(room).emit("room:members", { room, members: store.members(room) });
     },
     pushOverview,
-    pollOpened(poll) {
+    pollOpened(poll, endsAt) {
       io.to(poll.room).emit("poll:state", store.pollState(poll.room, null));
       pushOverview();
+      if (endsAt !== null) scheduleClose(poll, endsAt);
     },
     pushResults(poll) {
       io.to(poll.room).emit("poll:results", { pollId: poll.id, results: store.results(poll.id) });
       pushOverview();
     },
-    pollClosed(poll) {
-      io.to(poll.room).emit("poll:closed", { poll, results: store.results(poll.id) });
-      pushOverview();
-    },
+    pollClosed,
   };
 }

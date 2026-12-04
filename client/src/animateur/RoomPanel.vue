@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import type { AnimateurSocket } from "../shared/socket";
 import type { RoomOverview } from "../shared/types";
 import ResultsBars from "../shared/ResultsBars.vue";
+import { formatSeconds, useCountdown } from "../shared/useCountdown";
 
 const MAX_CHOICES = 4;
 const MIN_CHOICES = 2;
@@ -11,10 +12,16 @@ const props = defineProps<{ overview: RoomOverview; socket: AnimateurSocket }>()
 
 const question = ref("");
 const choices = ref<string[]>(["", ""]);
+const duration = ref<number | "">("");
 const pending = ref(false);
 const feedback = ref<{ ok: boolean; text: string } | null>(null);
 
 const isOpen = computed(() => props.overview.poll?.open === true);
+const remaining = useCountdown(() => (isOpen.value ? props.overview.endsAt : null));
+
+function durationSec(): number | null {
+  return duration.value === "" ? null : duration.value;
+}
 
 function addChoice() {
   if (choices.value.length < MAX_CHOICES) choices.value.push("");
@@ -25,10 +32,16 @@ function removeChoice(index: number) {
 }
 
 function openPoll() {
+  const payload = {
+    room: props.overview.room,
+    question: question.value,
+    choices: [...choices.value],
+    durationSec: durationSec(),
+  };
   pending.value = true;
   props.socket.emit(
     "poll:open",
-    { room: props.overview.room, question: question.value, choices: choices.value, durationSec: null },
+    payload,
     (res) => {
       pending.value = false;
       if (!res.ok) {
@@ -38,6 +51,7 @@ function openPoll() {
       feedback.value = { ok: true, text: `Sondage ouvert dans ${res.poll.room}` };
       question.value = "";
       choices.value = ["", ""];
+      duration.value = "";
     },
   );
 }
@@ -66,6 +80,9 @@ function closePoll() {
           {{ isOpen ? "Ouvert" : "Clos" }}
         </span>
       </div>
+      <p v-if="remaining !== null" class="mb-3 text-sm font-medium text-amber-700 tabular-nums">
+        Clôture automatique dans {{ formatSeconds(remaining) }}
+      </p>
       <ResultsBars :choices="overview.poll.choices" :results="overview.results" />
       <button
         v-if="isOpen"
@@ -101,6 +118,17 @@ function closePoll() {
           ✕
         </button>
       </div>
+      <label class="flex items-center gap-2 text-sm text-slate-600">
+        Durée (s, optionnelle)
+        <input
+          v-model="duration"
+          type="number"
+          min="1"
+          max="3600"
+          placeholder="—"
+          class="w-24 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+        />
+      </label>
       <div class="flex flex-wrap gap-2">
         <button
           v-if="choices.length < MAX_CHOICES"

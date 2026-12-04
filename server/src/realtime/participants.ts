@@ -19,7 +19,13 @@ export function registerParticipants(io: ParticipantServer, store: Store, hub: H
     const { pseudo, staleSocketId } = socket.data;
     if (staleSocketId) io.sockets.sockets.get(staleSocketId)?.disconnect(true);
 
-    socket.emit("session", { pseudo, rooms: [...ROOMS], room: null });
+    const rememberedRoom = store.participant(pseudo)?.room ?? null;
+    socket.emit("session", { pseudo, rooms: [...ROOMS], room: rememberedRoom });
+    if (rememberedRoom) {
+      socket.join(rememberedRoom);
+      hub.pushMembers(rememberedRoom);
+      socket.emit("poll:state", store.pollState(rememberedRoom, pseudo));
+    }
     hub.pushOverview();
 
     socket.on("room:join", (room, ack) => {

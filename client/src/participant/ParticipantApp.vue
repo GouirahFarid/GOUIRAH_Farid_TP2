@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
 import { participantSocket, type ParticipantSocket } from "../shared/socket";
+import { createSessionId } from "../shared/sessionId";
 import type { PollState } from "../shared/types";
 import PollCard from "./PollCard.vue";
 
-const sessionId = crypto.randomUUID();
+const sessionId = createSessionId();
 
 const pseudoInput = ref("");
 const loginError = ref<string | null>(null);
@@ -40,8 +41,12 @@ function login() {
     connected.value = true;
     connecting.value = false;
   });
-  next.on("disconnect", () => {
+  next.on("disconnect", (reason) => {
     connected.value = false;
+    if (reason === "io server disconnect") {
+      loginError.value = "Session fermée par le serveur, reconnectez-vous";
+      resetSession();
+    }
   });
   next.on("connect_error", (err) => {
     connecting.value = false;

@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import ResultsBars from "../shared/ResultsBars.vue";
 import type { PollState } from "../shared/types";
+import { formatSeconds, useCountdown } from "../shared/useCountdown";
 
-defineProps<{ state: PollState; feedback: { ok: boolean; text: string } | null }>();
+const props = defineProps<{ state: PollState; feedback: { ok: boolean; text: string } | null }>();
 const emit = defineEmits<{ vote: [choice: string] }>();
+
+const remaining = useCountdown(() => (props.state.poll.open ? props.state.endsAt : null));
 </script>
 
 <template>
@@ -17,6 +20,13 @@ const emit = defineEmits<{ vote: [choice: string] }>();
         {{ state.poll.open ? "En cours" : "Clos" }}
       </span>
     </div>
+
+    <p
+      v-if="remaining !== null"
+      class="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 tabular-nums"
+    >
+      Fin du sondage dans {{ formatSeconds(remaining) }}
+    </p>
 
     <div v-if="state.poll.open" class="grid gap-2 sm:grid-cols-2">
       <button
