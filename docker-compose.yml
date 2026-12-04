@@ -1,0 +1,18 @@
+services:
+  server:
+    build: ./server
+    init: true
+    environment:
+      PORT: "4000"
+      ANIMATEUR_TOKEN: ${ANIMATEUR_TOKEN:-esgi-animateur-2026}
+    restart: unless-stopped
+
+  client:
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      - server
+    restart: unless-stopped
