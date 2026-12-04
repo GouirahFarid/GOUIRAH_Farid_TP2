@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
 import { participantSocket, type ParticipantSocket } from "../shared/socket";
+import type { PollState } from "../shared/types";
+import PollCard from "./PollCard.vue";
 
 const sessionId = crypto.randomUUID();
 
@@ -15,6 +17,8 @@ const rooms = ref<string[]>([]);
 const currentRoom = ref<string | null>(null);
 const roomError = ref<string | null>(null);
 const membersByRoom = ref<Record<string, string[]>>({});
+const pollState = ref<PollState | null>(null);
+const voteFeedback = ref<{ ok: boolean; text: string } | null>(null);
 
 const members = computed(() => (currentRoom.value ? (membersByRoom.value[currentRoom.value] ?? []) : []));
 
@@ -24,6 +28,7 @@ function resetSession() {
   pseudo.value = null;
   currentRoom.value = null;
   membersByRoom.value = {};
+  pollState.value = null;
 }
 
 function login() {
@@ -56,9 +61,34 @@ function login() {
   next.on("room:members", (data) => {
     membersByRoom.value = { ...membersByRoom.value, [data.room]: data.members };
   });
+  next.on("poll:state", (state) => {
+    pollState.value = state;
+    voteFeedback.value = null;
+  });
+  next.on("poll:results", ({ pollId, results }) => {
+    if (pollState.value?.poll.id === pollId) pollState.value = { ...pollState.value, results };
+  });
+  next.on("poll:closed", ({ poll, results }) => {
+    const myVote = pollState.value?.poll.id === poll.id ? pollState.value.myVote : null;
+    pollState.value = { poll, results, myVote, endsAt: null };
+  });
 
   socket.value = next;
   next.connect();
+}
+
+function vote(choice: string) {
+  const current = socket.value;
+  const state = pollState.value;
+  if (!current || !state) return;
+  current.emit("vote", { pollId: state.poll.id, choice }, (res) => {
+    if (!res.ok) {
+      voteFeedback.value = { ok: false, text: `Vote refusé : ${res.error}` };
+      return;
+    }
+    voteFeedback.value = { ok: true, text: `Vote enregistré pour « ${choice} »` };
+    if (pollState.value?.poll.id === state.poll.id) pollState.value = { ...pollState.value, myVote: choice };
+  });
 }
 
 function joinRoom(room: string) {
@@ -135,6 +165,14 @@ onBeforeUnmount(() => socket.value?.disconnect());
         </div>
         <p v-if="roomError" role="alert" class="mt-2 text-sm text-red-700">{{ roomError }}</p>
       </section>
+
+      <PollCard v-if="currentRoom && pollState" :state="pollState" :feedback="voteFeedback" @vote="vote" />
+      <p
+        v-else-if="currentRoom"
+        class="rounded-2xl border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500"
+      >
+        En attente d'un sondage de l'animateur…
+      </p>
 
       <section v-if="currentRoom" class="rounded-2xl bg-white p-4 shadow-sm">
         <h2 class="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">

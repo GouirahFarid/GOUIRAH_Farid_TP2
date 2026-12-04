@@ -34,7 +34,16 @@ export function registerParticipants(io: ParticipantServer, store: Store, hub: H
       socket.join(room);
       hub.pushMembers(room);
       hub.pushOverview();
+      socket.emit("poll:state", store.pollState(room, pseudo));
       ack({ ok: true, room });
+    });
+
+    socket.on("vote", (payload, ack) => {
+      if (typeof ack !== "function") return;
+      const voted = store.vote(pseudo, payload?.pollId, payload?.choice);
+      if (!voted.ok) return ack(voted);
+      hub.pushResults(voted.poll);
+      ack({ ok: true });
     });
 
     socket.on("disconnect", () => {

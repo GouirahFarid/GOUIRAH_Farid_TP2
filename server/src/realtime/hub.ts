@@ -27,6 +27,7 @@ export type Hub = {
   pushMembers(room: string): void;
   pushOverview(): void;
   pollOpened(poll: Poll, endsAt: number | null): void;
+  pushResults(poll: Poll): void;
   pollClosed(poll: Poll): void;
 };
 
@@ -40,7 +41,12 @@ export function createHub(io: ParticipantServer, animateur: AnimateurNs, store: 
       io.to(room).emit("room:members", { room, members: store.members(room) });
     },
     pushOverview,
-    pollOpened() {
+    pollOpened(poll) {
+      io.to(poll.room).emit("poll:state", store.pollState(poll.room, null));
+      pushOverview();
+    },
+    pushResults(poll) {
+      io.to(poll.room).emit("poll:results", { pollId: poll.id, results: store.results(poll.id) });
       pushOverview();
     },
     pollClosed(poll) {
