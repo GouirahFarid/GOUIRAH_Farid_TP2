@@ -4,6 +4,7 @@ import { Server } from "socket.io";
 import { Store } from "./store";
 import { createHub, type AnimateurNs, type ParticipantServer } from "./realtime/hub";
 import { registerParticipants } from "./realtime/participants";
+import { registerAnimateur } from "./realtime/animateur";
 
 export type AppOptions = { animateurToken: string };
 
@@ -20,6 +21,7 @@ export function createApp(options: AppOptions): { httpServer: HttpServer; io: Pa
   const hub = createHub(io, animateur, store);
 
   registerParticipants(io, store, hub);
+  registerAnimateur(animateur, store, hub, options.animateurToken);
 
   return { httpServer, io };
 }

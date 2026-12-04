@@ -1,0 +1,131 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import type { AnimateurSocket } from "../shared/socket";
+import type { RoomOverview } from "../shared/types";
+import ResultsBars from "../shared/ResultsBars.vue";
+
+const MAX_CHOICES = 4;
+const MIN_CHOICES = 2;
+
+const props = defineProps<{ overview: RoomOverview; socket: AnimateurSocket }>();
+
+const question = ref("");
+const choices = ref<string[]>(["", ""]);
+const pending = ref(false);
+const feedback = ref<{ ok: boolean; text: string } | null>(null);
+
+const isOpen = computed(() => props.overview.poll?.open === true);
+
+function addChoice() {
+  if (choices.value.length < MAX_CHOICES) choices.value.push("");
+}
+
+function removeChoice(index: number) {
+  if (choices.value.length > MIN_CHOICES) choices.value.splice(index, 1);
+}
+
+function openPoll() {
+  pending.value = true;
+  props.socket.emit(
+    "poll:open",
+    { room: props.overview.room, question: question.value, choices: choices.value, durationSec: null },
+    (res) => {
+      pending.value = false;
+      if (!res.ok) {
+        feedback.value = { ok: false, text: res.error };
+        return;
+      }
+      feedback.value = { ok: true, text: `Sondage ouvert dans ${res.poll.room}` };
+      question.value = "";
+      choices.value = ["", ""];
+    },
+  );
+}
+
+function closePoll() {
+  props.socket.emit("poll:close", { room: props.overview.room }, (res) => {
+    feedback.value = res.ok ? { ok: true, text: "Sondage clos, résultats finaux envoyés" } : { ok: false, text: res.error };
+  });
+}
+</script>
+
+<template>
+  <article class="flex flex-col gap-4 rounded-2xl bg-white p-4 shadow-sm">
+    <header class="flex items-center justify-between gap-2">
+      <h2 class="text-lg font-semibold capitalize">{{ overview.room }}</h2>
+      <span class="text-xs text-slate-500">{{ overview.members.length }} présent(s)</span>
+    </header>
+
+    <section v-if="overview.poll" class="rounded-xl border border-slate-200 p-3">
+      <div class="mb-3 flex items-start justify-between gap-2">
+        <p class="font-medium">{{ overview.poll.question }}</p>
+        <span
+          class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium"
+          :class="isOpen ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'"
+        >
+          {{ isOpen ? "Ouvert" : "Clos" }}
+        </span>
+      </div>
+      <ResultsBars :choices="overview.poll.choices" :results="overview.results" />
+      <button
+        v-if="isOpen"
+        type="button"
+        class="mt-3 w-full rounded-lg bg-rose-600 px-3 py-2 text-sm font-semibold text-white hover:bg-rose-700"
+        @click="closePoll"
+      >
+        Clore le sondage
+      </button>
+    </section>
+    <p v-else class="text-sm text-slate-500">Aucun sondage dans cette salle.</p>
+
+    <form class="flex flex-col gap-2 border-t border-slate-100 pt-3" @submit.prevent="openPoll">
+      <h3 class="text-sm font-semibold text-slate-700">Nouveau sondage</h3>
+      <input
+        v-model="question"
+        placeholder="Question"
+        class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+      />
+      <div v-for="(_, index) in choices" :key="index" class="flex gap-2">
+        <input
+          v-model="choices[index]"
+          :placeholder="`Choix ${index + 1}`"
+          class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+        />
+        <button
+          v-if="choices.length > MIN_CHOICES"
+          type="button"
+          aria-label="Retirer ce choix"
+          class="rounded-lg border border-slate-300 px-3 text-sm text-slate-500 hover:bg-slate-50"
+          @click="removeChoice(index)"
+        >
+          ✕
+        </button>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button
+          v-if="choices.length < MAX_CHOICES"
+          type="button"
+          class="rounded-lg border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50"
+          @click="addChoice"
+        >
+          + Ajouter un choix
+        </button>
+        <button
+          :disabled="pending"
+          class="ml-auto rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+        >
+          Ouvrir le sondage
+        </button>
+      </div>
+    </form>
+
+    <p
+      v-if="feedback"
+      role="status"
+      class="rounded-lg px-3 py-2 text-sm"
+      :class="feedback.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'"
+    >
+      {{ feedback.text }}
+    </p>
+  </article>
+</template>

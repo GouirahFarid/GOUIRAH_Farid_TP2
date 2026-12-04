@@ -5,6 +5,7 @@ import type {
   AnimateurServerEvents,
   ParticipantClientEvents,
   ParticipantServerEvents,
+  Poll,
   SocketData,
 } from "../types";
 
@@ -25,15 +26,26 @@ export type AnimateurNs = Namespace<
 export type Hub = {
   pushMembers(room: string): void;
   pushOverview(): void;
+  pollOpened(poll: Poll, endsAt: number | null): void;
+  pollClosed(poll: Poll): void;
 };
 
 export function createHub(io: ParticipantServer, animateur: AnimateurNs, store: Store): Hub {
+  function pushOverview() {
+    animateur.emit("overview", store.overview());
+  }
+
   return {
     pushMembers(room) {
       io.to(room).emit("room:members", { room, members: store.members(room) });
     },
-    pushOverview() {
-      animateur.emit("overview", store.overview());
+    pushOverview,
+    pollOpened() {
+      pushOverview();
+    },
+    pollClosed(poll) {
+      io.to(poll.room).emit("poll:closed", { poll, results: store.results(poll.id) });
+      pushOverview();
     },
   };
 }
